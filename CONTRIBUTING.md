@@ -38,7 +38,7 @@ npm run lint
 
 ## Releases
 
-1. Run `npm version patch`, `npm version minor`, or `npm version major` to bump `package.json`, `manifest.json`, and `versions.json` and create a version commit and tag.
+1. Run `npm version patch`, `npm version minor`, or `npm version major` with `--ignore-scripts=false` (e.g. `npm version minor --ignore-scripts=false`) to bump `package.json`, `manifest.json`, and `versions.json` and create a version commit and tag. The flag is required because `.npmrc` disables package scripts, which would otherwise skip updating `manifest.json` and `versions.json`.
 2. Push the commit and the new tag (e.g. `git push origin main --follow-tags`). Pushing a `MAJOR.MINOR.PATCH` tag triggers the [release workflow](.github/workflows/release.yaml), which builds the plugin, attests build provenance, and creates a draft GitHub release with `main.js`, `manifest.json`, and `styles.css` attached.
 3. Edit the draft release on GitHub to add release notes, then publish it.
 
