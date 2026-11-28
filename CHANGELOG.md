@@ -5,12 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.4.0] - 2026-11-28
 
 ### Added
 
-- Notes now include an `instapaper-url` property linking to the article in Instapaper. Existing notes get it the next time they're synced.
-- Notes are now matched to articles by their `instapaper-url` property, so synced notes can be renamed or moved anywhere in the vault, and articles renamed in Instapaper keep using the same note. Articles that share a title get separate notes. The first sync after upgrading adds `instapaper-url` to existing notes, which modifies each of them once.
+- Notes now include an `instapaper-url` property linking to the article in Instapaper. Notes are matched to articles by this property, so they can be renamed or moved anywhere in the vault, articles renamed in Instapaper keep their existing note, and articles that share a title get separate notes. The first sync after upgrading adds the property to every existing note, which modifies each of them once.
 
 ### Changed
 
