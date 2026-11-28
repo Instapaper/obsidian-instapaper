@@ -136,9 +136,7 @@ export default class InstapaperPlugin extends Plugin {
 	}
 
 	log(message: string, ...args: unknown[]): void {
-		if (process.env.INSTAPAPER_DEBUG) {
-			console.log('[instapaper] ' + message, ...args);
-		}
+		console.debug('[instapaper] ' + message, ...args);
 	}
 
 	/**
@@ -149,7 +147,6 @@ export default class InstapaperPlugin extends Plugin {
 		if (error instanceof SyncError || error instanceof DeviceAuthorizationError) {
 			message = error.message;
 		}
-		this.log(message);
 		return new Notice(message);
 	}
 

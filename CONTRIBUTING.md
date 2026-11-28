@@ -36,6 +36,10 @@ INSTAPAPER_CONSUMER_KEY=xxx
 npm run lint
 ```
 
+## Debug Logging
+
+The plugin logs diagnostic messages, such as sync progress and failures that aren't shown as notices, through `console.debug` in every build, including releases, via the plugin's `log()` method. Developer Tools hides them unless the console's log level includes "Verbose". To see them, open the console (View → Toggle Developer Tools) and enable that level, which is useful when diagnosing a user's sync problem.
+
 ## Releases
 
 1. Run `npm version patch`, `npm version minor`, or `npm version major` with `--ignore-scripts=false` (e.g. `npm version minor --ignore-scripts=false`) to bump `package.json`, `manifest.json`, and `versions.json` and create a version commit and tag. The flag is required because `.npmrc` disables package scripts, which would otherwise skip updating `manifest.json` and `versions.json`.
