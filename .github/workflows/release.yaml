@@ -21,6 +21,16 @@ jobs:
         with:
           node-version: 22.x
           package-manager-cache: false
+      - name: Verify version
+        run: |
+          node -e '
+            const tag = process.env.GITHUB_REF_NAME;
+            const { version, minAppVersion } = require("./manifest.json");
+            const versions = require("./versions.json");
+            if (version !== tag || versions[tag] !== minAppVersion) {
+              console.error(`manifest.json version ${version} (expected ${tag}), versions.json[${tag}] ${versions[tag]} (expected ${minAppVersion})`);
+              process.exit(1);
+            }'
       - name: Install packages
         run: npm ci
       - name: Verify package signatures
