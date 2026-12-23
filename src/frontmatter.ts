@@ -76,12 +76,11 @@ export async function applyArticleFrontmatter(
             }
         }
 
-        if (settings.tags.enabled && settings.tags.propertyName) {
-            if (article.tags && article.tags.length > 0) {
-                frontmatter[settings.tags.propertyName] = article.tags.map(normalizeTag);
-            } else {
-                delete frontmatter[settings.tags.propertyName];
-            }
+        if (settings.tags.enabled && settings.tags.propertyName && article.tags?.length) {
+            frontmatter[settings.tags.propertyName] = mergeTags(
+                frontmatter[settings.tags.propertyName],
+                article.tags.map(normalizeTag),
+            );
         }
 
         if (settings.source.enabled && settings.source.propertyName) {
@@ -137,6 +136,23 @@ export async function frontmatterFor(app: App, file: TFile): Promise<Frontmatter
     } catch {
         return undefined;
     }
+}
+
+/**
+ * Add tags to a note's existing `tags` property value, keeping the ones
+ * already there. Obsidian tags are case-insensitive and the property may be
+ * a list, or a comma- or space-separated string.
+ */
+function mergeTags(existing: unknown, adding: string[]): string[] {
+    const current = typeof existing === 'string' ? existing.split(/[,\s]+/)
+        : Array.isArray(existing) ? existing.filter(tag => tag != null).map(String)
+        : [];
+    const tags = new Map<string, string>();
+    for (const tag of [...current, ...adding]) {
+        const key = tag.replace(/^#/, '').toLowerCase();
+        if (key && !tags.has(key)) tags.set(key, tag);
+    }
+    return [...tags.values()];
 }
 
 // https://help.obsidian.md/tags#Tag+format

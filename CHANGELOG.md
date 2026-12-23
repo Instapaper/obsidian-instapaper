@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Syncing no longer removes tags added in Obsidian.
 - Invalid article property names are no longer saved.
 - Updating existing notes no longer erases highlights when the template is missing `{{text}}`.
 - Updating existing notes no longer alters highlights that contain `$`.
