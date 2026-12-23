@@ -102,6 +102,7 @@ export default class InstapaperPlugin extends Plugin {
 		this.addCommand({
 			id: 'sync',
 			name: 'Sync',
+			icon: 'folder-sync',
 			checkCallback: (checking: boolean) => {
 				const token = this.token;
 				if (!token) {
