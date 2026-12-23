@@ -71,6 +71,11 @@ export async function syncNotes(
         maxErrors: 3,
         ...options
     };
+    // Applying a template that drops the text would erase it from every note.
+    const newTemplate = opts.updateHighlightTemplate?.to;
+    if (newTemplate !== undefined && !Mustache.render(newTemplate, { text: '\0' }).includes('\0')) {
+        throw new SyncError('The highlight template must include {{text}} to update existing notes.');
+    }
     const { vault, fileManager } = plugin.app;
     const template = plugin.settings.highlightTemplate;
 
@@ -175,7 +180,7 @@ export async function syncNotes(
                 const newFormat = contentForHighlight(highlight, to).trimEnd();
                 const fileContent = await vault.read(file);
                 if (fileContent.includes(oldFormat)) {
-                    await vault.modify(file, fileContent.replace(oldFormat, newFormat));
+                    await vault.modify(file, fileContent.replace(oldFormat, () => newFormat));
                 }
             }
 

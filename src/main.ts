@@ -12,7 +12,7 @@ type SyncResult = {
 const TOKEN_SECRET_ID = 'instapaper-access-token';
 
 export default class InstapaperPlugin extends Plugin {
-	settings!: InstapaperPluginSettings;
+	declare settings: InstapaperPluginSettings;
 	api!: InstapaperAPI;
 	settingTab?: InstapaperSettingTab;
 	syncInterval?: number;

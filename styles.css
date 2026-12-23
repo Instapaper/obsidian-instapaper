@@ -1,9 +1,4 @@
-.instapaper-article-properties input[type="text"]:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-
-.instapaper-article-properties .setting-item-control input[type="text"]:invalid,
+.is-invalid input.instapaper-property-name,
 .instapaper-highlight-template-setting textarea.instapaper-highlight-template:invalid {
     border-color: var(--background-modifier-error);
     background-color: rgba(var(--background-modifier-error-rgb), 0.2);

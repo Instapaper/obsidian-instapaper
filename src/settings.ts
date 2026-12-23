@@ -1,6 +1,7 @@
-import { App, ButtonComponent, PluginSettingTab, Setting, SettingGroup, TextAreaComponent, TextComponent, TFolder, normalizePath } from "obsidian";
+import { App, ButtonComponent, ConfirmationModal, PluginSettingTab, Setting, SettingDefinitionItem, SettingGroupItem, TextAreaComponent, TextComponent, TFolder, normalizePath } from "obsidian";
 import InstapaperPlugin from "./main";
 import type { InstapaperAccount, InstapaperDeviceAuthorization } from "./api";
+import type { SyncNotesOptions } from "./notes";
 import { pollDeviceAuthorization } from "./oauth";
 
 export interface FrontmatterField {
@@ -65,6 +66,8 @@ export const DEFAULT_SETTINGS = {
     highlightTemplate: DEFAULT_HIGHLIGHT_TEMPLATE,
 } as const satisfies Partial<InstapaperPluginSettings>
 
+const PROPERTY_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
+
 export class InstapaperSettingTab extends PluginSettingTab {
     plugin: InstapaperPlugin;
     private authorization?: InstapaperDeviceAuthorization;
@@ -77,24 +80,52 @@ export class InstapaperSettingTab extends PluginSettingTab {
         this.plugin = plugin;
     }
 
-    display(): void {
-        const { containerEl } = this;
+    getSettingDefinitions(): SettingDefinitionItem[] {
+        const connected = () => this.plugin.token !== undefined;
 
-        this.stopAuthorizationCountdown();
-        containerEl.empty();
-
-        this.addAccountSettings(containerEl);
-
-        if (this.plugin.token) {
-            this.addSyncSettings(containerEl);
-            this.addNotesSettings(containerEl);
-            this.addFrontmatterSettings(containerEl);
-        }
+        return [
+            {
+                name: 'Instapaper account',
+                render: (setting) => {
+                    this.renderAccount(setting);
+                    return () => this.stopAuthorizationCountdown();
+                },
+            },
+            {
+                type: 'group',
+                heading: 'Sync',
+                visible: connected,
+                items: [
+                    {
+                        name: 'Sync frequency',
+                        desc: 'The frequency at which Obsidian (when running) will automatically sync your data.',
+                        render: (setting) => this.renderSyncFrequency(setting),
+                    },
+                    {
+                        name: 'Sync on start',
+                        desc: 'Automatically sync when Obsidian starts or an account is connected.',
+                        control: { type: 'toggle', key: 'syncOnStart' },
+                    },
+                ],
+            },
+            {
+                type: 'group',
+                heading: 'Notes',
+                visible: connected,
+                items: this.notesDefinitions(),
+            },
+            {
+                type: 'group',
+                heading: 'Article properties',
+                visible: connected,
+                items: this.propertyDefinitions(),
+            },
+        ];
     }
 
-    private addAccountSettings(containerEl: HTMLElement) {
-        const setting = new Setting(containerEl)
-            .setName('Instapaper account');
+    private renderAccount(setting: Setting) {
+        // Rows are reused across update() calls, which don't reset classes.
+        setting.settingEl.toggleClass('instapaper-device-authorization', !!this.authorization);
 
         if (this.plugin.token && this.plugin.settings.account) {
             setting
@@ -102,10 +133,11 @@ export class InstapaperSettingTab extends PluginSettingTab {
                 .addButton((button) => {
                     button.setButtonText('Disconnect');
                     button.setTooltip('Disconnect your Instapaper account')
+                    button.setDestructive();
                     button.onClick(async () => {
                         await this.plugin.disconnectAccount();
                         this.plugin.notice('Disconnected Instapaper account');
-                        this.display();
+                        this.update();
                     })
                 });
         } else if (this.authorization) {
@@ -113,7 +145,6 @@ export class InstapaperSettingTab extends PluginSettingTab {
             const url = authorization.verification_uri_complete ?? authorization.verification_uri;
 
             setting
-                .setClass('instapaper-device-authorization')
                 .setDesc(createFragment((fragment) => {
                     fragment.createDiv({ text: 'Confirm that Instapaper shows this code:' });
                     fragment.createEl('code', {
@@ -173,7 +204,7 @@ export class InstapaperSettingTab extends PluginSettingTab {
         const controller = new AbortController();
         this.authorizationAbort?.abort();
         this.authorizationAbort = controller;
-        this.display();
+        this.update();
 
         try {
             const authorization = await this.plugin.api.requestDeviceCode();
@@ -181,7 +212,7 @@ export class InstapaperSettingTab extends PluginSettingTab {
 
             this.authorization = authorization;
             this.authorizationExpiresAt = Date.now() + authorization.expires_in * 1000;
-            this.display();
+            this.update();
             window.open(authorization.verification_uri_complete ?? authorization.verification_uri);
 
             const { token, account } = await pollDeviceAuthorization(
@@ -192,7 +223,7 @@ export class InstapaperSettingTab extends PluginSettingTab {
             if (controller.signal.aborted) return;
 
             this.authorization = undefined;
-            this.display();
+            this.update();
             await this.plugin.connectAccount(token, account);
             this.plugin.notice(`Connected Instapaper account: ${account.username}`);
         } catch (e) {
@@ -206,7 +237,7 @@ export class InstapaperSettingTab extends PluginSettingTab {
                 this.authorizationAbort = undefined;
                 this.authorization = undefined;
                 this.authorizationExpiresAt = undefined;
-                this.display();
+                this.update();
             }
         }
     }
@@ -217,105 +248,81 @@ export class InstapaperSettingTab extends PluginSettingTab {
         this.authorizationAbort = undefined;
         this.authorization = undefined;
         this.authorizationExpiresAt = undefined;
-        if (redisplay) this.display();
+        if (redisplay) this.update();
     }
 
-    private addSyncSettings(containerEl: HTMLElement) {
-        const group = new SettingGroup(containerEl).setHeading('Sync');
+    private renderSyncFrequency(setting: Setting) {
+        setting
+            .addDropdown((dropdown) => {
+                dropdown.addOption("0", "Manual");
+                dropdown.addOption("60", "Hourly");
+                dropdown.addOption("720", "Every 12 hours")
+                dropdown.addOption("1440", "Every 24 hours")
 
-        group.addSetting((setting) => {
-            setting
-                .setName('Sync frequency')
-                .setDesc('The frequency at which Obsidian (when running) will automatically sync your data.')
-                .addDropdown((dropdown) => {
-                    dropdown.addOption("0", "Manual");
-                    dropdown.addOption("60", "Hourly");
-                    dropdown.addOption("720", "Every 12 hours")
-                    dropdown.addOption("1440", "Every 24 hours")
-
-                    dropdown.setValue(Number(this.plugin.settings.syncFrequency).toString());
-                    dropdown.onChange(async (value) => {
-                        await this.plugin.saveSettings({ syncFrequency: parseInt(value) });
-                        this.plugin.updateSyncInterval();
-                    });
-                })
-                .addButton((button) => {
-                    button
-                        .setIcon('refresh-cw')
-                        .setTooltip('Sync now')
-                        .onClick(async () => {
-                            button.setDisabled(true);
-                            try {
-                                const result = await this.plugin.runSync('settings');
-                                this.plugin.reportSyncResult(result);
-                            } catch (e) {
-                                this.plugin.log('Sync failed:', e);
-                                this.plugin.notice('Failed to sync with Instapaper', e);
-                            } finally {
-                                button.setDisabled(false);
-                            }
-                        });
+                dropdown.setValue(Number(this.plugin.settings.syncFrequency).toString());
+                dropdown.onChange(async (value) => {
+                    await this.plugin.saveSettings({ syncFrequency: parseInt(value) });
+                    this.plugin.updateSyncInterval();
                 });
-        });
-
-        group.addSetting((setting) => {
-            setting
-                .setName('Sync on start')
-                .setDesc('Automatically sync when Obsidian starts or an account is connected.')
-                .addToggle((toggle) => {
-                    toggle.setValue(this.plugin.settings.syncOnStart);
-                    toggle.onChange(async (value) => {
-                        await this.plugin.saveSettings({ syncOnStart: value });
-                    });
-                });
-        });
-    }
-
-    private addNotesSettings(containerEl: HTMLElement) {
-        const group = new SettingGroup(containerEl).setHeading('Notes');
-
-        group.addSetting((setting) => {
-            setting
-                .setName('Notes folder')
-                .setDesc('The folder in which your notes and highlights will be synced.')
-                .addText((text) => {
-                    text.setValue(this.plugin.settings.notesFolder);
-
-                    const commit = async () => {
-                        const previousPath = this.plugin.settings.notesFolder;
-                        const newPath = normalizePath(text.getValue());
-                        if (newPath === previousPath) return;
-
+            })
+            .addButton((button) => {
+                button
+                    .setIcon('refresh-cw')
+                    .setTooltip('Sync now')
+                    .onClick(async () => {
+                        button.setDisabled(true);
                         try {
-                            const previousFile = this.app.vault.getAbstractFileByPath(previousPath);
-                            if (previousFile instanceof TFolder) {
-                                // The vault rename event will save the new path.
-                                await this.app.fileManager.renameFile(previousFile, newPath);
-                            } else {
-                                await this.plugin.saveSettings({ notesFolder: newPath });
-                            }
+                            const result = await this.plugin.runSync('settings');
+                            this.plugin.reportSyncResult(result);
                         } catch (e) {
-                            this.plugin.log('Failed to rename notes folder:', e);
-                            this.plugin.notice('Failed to rename notes folder');
-                            text.setValue(this.plugin.settings.notesFolder);
+                            this.plugin.log('Sync failed:', e);
+                            this.plugin.notice('Failed to sync with Instapaper', e);
+                        } finally {
+                            button.setDisabled(false);
                         }
-                    };
-
-                    text.inputEl.addEventListener('change', () => { void commit(); });
-                    text.inputEl.addEventListener('keydown', (e) => {
-                        if (e.key === 'Enter') text.inputEl.blur();
                     });
-                });
-        });
+            });
+    }
 
+    private renderNotesFolder(setting: Setting) {
+        setting.addText((text) => {
+            text.setValue(this.plugin.settings.notesFolder);
+
+            const commit = async () => {
+                const previousPath = this.plugin.settings.notesFolder;
+                const newPath = normalizePath(text.getValue());
+                if (newPath === previousPath) return;
+
+                try {
+                    const previousFile = this.app.vault.getAbstractFileByPath(previousPath);
+                    if (previousFile instanceof TFolder) {
+                        // The vault rename event will save the new path.
+                        await this.app.fileManager.renameFile(previousFile, newPath);
+                    } else {
+                        await this.plugin.saveSettings({ notesFolder: newPath });
+                    }
+                } catch (e) {
+                    this.plugin.log('Failed to rename notes folder:', e);
+                    this.plugin.notice('Failed to rename notes folder');
+                    text.setValue(this.plugin.settings.notesFolder);
+                }
+            };
+
+            text.inputEl.addEventListener('change', () => { void commit(); });
+            text.inputEl.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') text.inputEl.blur();
+            });
+        });
+    }
+
+    private notesDefinitions(): SettingGroupItem[] {
         const templateIsApplied = (template: string) =>
             template === this.plugin.settings.appliedHighlightTemplate;
 
         let updateButton: ButtonComponent;
-        group.addSetting((setting) => {
+        const renderTemplate = (setting: Setting) => {
             let textareaComponent: TextAreaComponent;
 
-            setting.setName('Template');
             setting.descEl.createDiv({ cls: 'setting-item-description' }, (el) => {
                 el.appendText('Available variables: ');
                 el.createEl('code', { text: '{{text}}' });
@@ -365,12 +372,10 @@ export class InstapaperSettingTab extends PluginSettingTab {
                     });
                 });
             });
-        });
+        };
 
-        group.addSetting((setting) => {
+        const renderUpdate = (setting: Setting) => {
             setting
-                .setName('Update existing notes')
-                .setDesc('Update existing notes to use the current template. Your local edits will be preserved.')
                 .setClass('instapaper-update-action')
                 .addButton((button) => {
                     button
@@ -378,70 +383,74 @@ export class InstapaperSettingTab extends PluginSettingTab {
                         .setTooltip('Update highlights in existing notes')
                         .setDisabled(templateIsApplied(this.plugin.settings.highlightTemplate))
                         .onClick(async () => {
-                            try {
-                                await this.plugin.runSync('settings',
-                                    { resync: true, saveCursor: false },
-                                    {
-                                        createFiles: false,
-                                        syncHighlights: false,
-                                        syncProperties: false,
-                                        updateHighlightTemplate: {
-                                            from: this.plugin.settings.appliedHighlightTemplate,
-                                            to: this.plugin.settings.highlightTemplate,
-                                        },
-                                    });
-                                button.setDisabled(true);
-                                this.plugin.notice('Updated Instapaper notes');
-                            } catch (e) {
-                                this.plugin.log('Sync failed:', e);
-                                this.plugin.notice('Failed to update highlights', e);
-                            }
+                            const updated = await this.updateExistingNotes({
+                                syncProperties: false,
+                                updateHighlightTemplate: {
+                                    from: this.plugin.settings.appliedHighlightTemplate,
+                                    to: this.plugin.settings.highlightTemplate,
+                                },
+                            }, 'Failed to update highlights');
+                            if (updated) button.setDisabled(true);
                         });
                     updateButton = button;
                 });
-        });
+        };
+
+        return [
+            {
+                name: 'Notes folder',
+                desc: 'The folder in which your notes and highlights will be synced.',
+                render: (setting) => this.renderNotesFolder(setting),
+            },
+            { name: 'Template', render: renderTemplate },
+            {
+                name: 'Update existing notes',
+                desc: 'Update existing notes to use the current template. Your local edits will be preserved.',
+                render: renderUpdate,
+            },
+        ];
     }
 
-    private addFrontmatterSettings(containerEl: HTMLElement) {
-        const group = new SettingGroup(containerEl)
-            .setHeading('Article properties')
-            .addClass('instapaper-article-properties');
-
-        group.addSetting((setting) => {
-            setting.setDesc('Configure which article properties to add. Properties are only added when available.');
-        });
-
+    private propertyDefinitions(): SettingGroupItem[] {
         const addField = (
             name: string,
             description: string,
             fieldKey: keyof FrontmatterSettings,
-        ) => {
-            group.addSetting((setting) => {
-                setting
-                    .setName(name)
-                    .setDesc(description);
-
+        ): SettingGroupItem => ({
+            name,
+            desc: description,
+            render: (setting) => {
                 const config = this.plugin.settings.frontmatter[fieldKey];
                 const placeholder = DEFAULT_SETTINGS.frontmatter?.[fieldKey]?.propertyName ?? '';
 
                 let propertyNameText: TextComponent;
                 setting.addText((text) => {
                     propertyNameText = text;
+                    text.inputEl.addClass('instapaper-property-name');
                     text.setPlaceholder(placeholder);
                     text.setValue(config.propertyName);
                     text.setDisabled(!config.enabled);
-                    text.inputEl.required = config.enabled;
-                    text.inputEl.minLength = 1;
-                    text.inputEl.pattern = '^[a-zA-Z_][a-zA-Z0-9_\\-]*$';
-                    text.inputEl.title = 'Property name must start with a letter or underscore, followed by letters, numbers, underscores, or hyphens';
 
-                    text.onChange(async (value) => {
-                        config.propertyName = value.trim();
-                        await this.plugin.saveSettings({
+                    // Check while typing, but save only the finished name so
+                    // that a partial one is never stored.
+                    text.onChange(() => { validate(); });
+                    text.inputEl.addEventListener('change', () => {
+                        if (!validate()) return;
+                        config.propertyName = text.getValue().trim();
+                        void this.plugin.saveSettings({
                             frontmatter: this.plugin.settings.frontmatter
                         });
                     });
                 });
+
+                const validate = () => {
+                    const valid = !config.enabled
+                        || PROPERTY_NAME_PATTERN.test(propertyNameText.getValue().trim());
+                    setting.setErrorMessage(valid ? null :
+                        'Start with a letter or underscore, then use letters, numbers, underscores, or hyphens.');
+                    return valid;
+                };
+                validate();
 
                 let valueText: TextComponent | undefined;
                 if ('value' in this.plugin.settings.frontmatter[fieldKey]) {
@@ -464,72 +473,77 @@ export class InstapaperSettingTab extends PluginSettingTab {
                     toggle.setValue(config.enabled);
                     toggle.onChange(async (value) => {
                         config.enabled = value;
+                        // Discard any rejected name before hiding its error.
+                        if (!value) propertyNameText.setValue(config.propertyName);
                         propertyNameText.setDisabled(!value);
-                        propertyNameText.inputEl.required = value;
                         valueText?.setDisabled(!value);
+                        validate();
                         await this.plugin.saveSettings({
                             frontmatter: this.plugin.settings.frontmatter
                         });
                     });
                 });
-            });
-        };
+            },
+        });
 
-        addField("Title", "The article's title", "title");
-        addField("Author", "The article's author", "author");
-        addField("URL", "The article's URL", "url");
-        addField("Publish date", "When the article was published", "pubdate");
-        addField("Saved date", "When you saved the article to Instapaper", "date");
-        addField("Tags", "Tags from Instapaper", "tags");
-        addField("Source", 'A static value (e.g., "instapaper")', "source");
+        return [
+            addField("Title", "The article's title", "title"),
+            addField("Author", "The article's author", "author"),
+            addField("URL", "The article's URL", "url"),
+            addField("Publish date", "When the article was published", "pubdate"),
+            addField("Saved date", "When you saved the article to Instapaper", "date"),
+            addField("Tags", "Tags from Instapaper", "tags"),
+            addField("Source", 'A static value (e.g., "instapaper")', "source"),
+            {
+                name: 'Update existing notes',
+                desc: 'Update existing notes to use these properties.',
+                render: (setting) => {
+                    setting
+                        .setClass('instapaper-update-action')
+                        .addButton((button) => {
+                            button
+                                .setButtonText('Update')
+                                .setTooltip('Update existing notes from Instapaper')
+                                .onClick(() => this.confirmPropertyUpdate());
+                        });
+                },
+            },
+        ];
+    }
 
-        group.addSetting((setting) => {
-            const desc = 'Update existing notes to use these properties';
-            const makeDesc = (withRemoval: boolean = false) => withRemoval
-                ? createFragment((frag) => {
-                    frag.appendText(`${desc}. `);
-                    frag.createEl('strong', { text: 'Disabled properties will be removed.' });
-                })
-                : `${desc}.`;
+    private confirmPropertyUpdate() {
+        let removeDisabledProperties = false;
 
-            setting
-                .setName('Update existing notes')
-                .setDesc(makeDesc())
-                .setClass('instapaper-update-action');
-
-            let button: ButtonComponent;
-            let removeDisabledProperties = false;
-
-            setting.addToggle((toggle) => {
-                toggle.setValue(removeDisabledProperties);
-                toggle.onChange((value) => {
-                    removeDisabledProperties = value;
-                    setting.setDesc(makeDesc(value));
-                });
-                toggle.setTooltip('Remove disabled properties?');
-            });
-
-            setting.addButton((btn) => {
-                button = btn;
+        new ConfirmationModal(this.app)
+            .setTitle('Update existing notes?')
+            .setContent('If an article is missing a value, such as an author, that property will be removed from its note.')
+            .addCheckbox('Remove disabled properties', (value) => {
+                removeDisabledProperties = value;
+            })
+            .addButton((button) => {
                 button
                     .setButtonText('Update')
-                    .setTooltip('Update existing notes from Instapaper')
-                    .onClick(async () => {
-                        try {
-                            await this.plugin.runSync('settings',
-                                { resync: true, saveCursor: false },
-                                {
-                                    createFiles: false,
-                                    syncHighlights: false,
-                                    removeDisabledProperties,
-                                });
-                            this.plugin.notice('Updated Instapaper notes');
-                        } catch (e) {
-                            this.plugin.log('Sync failed:', e);
-                            this.plugin.notice('Failed to sync with Instapaper', e);
-                        }
+                    .setCta()
+                    .onClick(() => {
+                        void this.updateExistingNotes({ removeDisabledProperties }, 'Failed to sync with Instapaper');
                     });
-            });
-        });
+            })
+            .addCancelButton()
+            .open();
+    }
+
+    /** Re-apply settings to notes that already exist. */
+    private async updateExistingNotes(options: SyncNotesOptions, failureMessage: string): Promise<boolean> {
+        try {
+            await this.plugin.runSync('settings',
+                { resync: true, saveCursor: false },
+                { createFiles: false, syncHighlights: false, ...options });
+            this.plugin.notice('Updated Instapaper notes');
+            return true;
+        } catch (e) {
+            this.plugin.log('Sync failed:', e);
+            this.plugin.notice(failureMessage, e);
+            return false;
+        }
     }
 }

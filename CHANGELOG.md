@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Plugin settings now appear in Obsidian's settings search.
+- Updating article properties in existing notes now asks for confirmation, where you can choose to remove disabled properties.
+- Minimum Obsidian version requirement updated to 1.13.0.
+
+### Fixed
+
+- Invalid article property names are no longer saved.
+- Updating existing notes no longer erases highlights when the template is missing `{{text}}`.
+- Updating existing notes no longer alters highlights that contain `$`.
+
 ## [1.4.0] - 2026-11-28
 
 ### Added
